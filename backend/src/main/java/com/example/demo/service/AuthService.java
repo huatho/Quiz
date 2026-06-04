@@ -1,8 +1,10 @@
 package com.example.demo.service;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ResponseCookie;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -15,9 +17,9 @@ import com.example.demo.common.exception.EmailVerificationException;
 import com.example.demo.common.exception.ErrorCode;
 import com.example.demo.common.utils.Utils;
 import com.example.demo.dto.LoginRequest;
-import com.example.demo.dto.LoginResponse;
 import com.example.demo.dto.RefreshTokenDTO;
 import com.example.demo.dto.RegisterRequest;
+import com.example.demo.dto.TokenResult;
 import com.example.demo.entity.EmailVerificationToken;
 import com.example.demo.entity.Role;
 import com.example.demo.entity.User;
@@ -29,6 +31,9 @@ import com.example.demo.security.JwtService;
 @Service
 public class AuthService {
 
+	private static final String REFRESH_TOKEN_COOKIE_NAME = "refreshToken";
+	private static final String REFRESH_TOKEN_COOKIE_PATH = "/auth";
+
 	private final AuthenticationManager authenticationManager;
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -38,6 +43,8 @@ public class AuthService {
     private final EmailService emailService;
     @Value("${baseurl.be}")
     private String baseUrl;
+    @Value("${refresh-token-expiration-days}")
+    private int refreshTokenExpirationDays;
 
     public AuthService(UserRepository userRepository,
                        PasswordEncoder passwordEncoder, 
@@ -55,7 +62,7 @@ public class AuthService {
         this.emailService = emailService;
     }
     
-    public LoginResponse login(LoginRequest loginRequest) {
+    public TokenResult login(LoginRequest loginRequest) {
     	Authentication authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(
                 		loginRequest.getEmail(),
@@ -66,12 +73,12 @@ public class AuthService {
         String email = authentication.getName();
         String accessToken = jwtService.generateToken(email);
         RefreshTokenDTO refreshTokenDTO = refreshTokenService.createToken(userDetail.getUser());
-        LoginResponse loginResponse = LoginResponse.builder()
+        TokenResult tokenResult = TokenResult.builder()
         		.accessToken(accessToken)
         		.refreshToken(refreshTokenDTO.getToken())
         		.refreshTokenExpiryDate(refreshTokenDTO.getExpiryDate()).build();
         
-        return loginResponse;
+        return tokenResult;
     }
 
     @Transactional
@@ -82,6 +89,7 @@ public class AuthService {
     	}
         user.setName(registerRequest.getName());
         user.setEmail(registerRequest.getEmail());
+        user.setPhoneNumber(registerRequest.getPhoneNumber());
         user.setPassword(passwordEncoder.encode(registerRequest.getPassword()));
         user.setRole(Role.STUDENT);
         User savedUser = userRepository.save(user);
@@ -95,7 +103,7 @@ public class AuthService {
         emailVerificationTokenRepository.save(emailVerificationToken);
         // Send email
         String verifyLink = baseUrl + "/auth/verify-email" + "?token=" + token;
-        emailService.sendVerifyEmail(savedUser.getEmail(), "QUIZ SYSTEM EMAIL", verifyLink);
+        emailService.sendVerifyEmail(savedUser.getEmail(), "QUIZ SYSTEM", verifyLink);
     }
     
     @Transactional
@@ -114,4 +122,22 @@ public class AuthService {
     	}
     }
     
+	public ResponseCookie createRefreshTokenCookie(String refreshToken) {
+		return buildRefreshTokenCookie(refreshToken, Duration.ofDays(refreshTokenExpirationDays));
+	}
+
+	public ResponseCookie clearRefreshTokenCookie() {
+		return buildRefreshTokenCookie("", Duration.ZERO);
+	}
+
+	private ResponseCookie buildRefreshTokenCookie(String value, Duration maxAge) {
+		return ResponseCookie
+				.from(REFRESH_TOKEN_COOKIE_NAME, value)
+				.httpOnly(true)
+				.secure(true)
+				.path(REFRESH_TOKEN_COOKIE_PATH)
+				.maxAge(maxAge)
+				.sameSite("Strict")
+				.build();
+	}
 }

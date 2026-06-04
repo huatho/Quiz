@@ -11,14 +11,22 @@ import com.example.demo.entity.Exam;
 @Component
 public class ExamMapper {
 	public ExamResponse entityToResponse(Exam exam) {
-		return ExamResponse.builder().id(exam.getId()).title(exam.getTitle()).duration(exam.getDuration())
-				.createdAt(exam.getCreatedAt()).updatedAt(exam.getUpdatedAt()).build();
+		return ExamResponse
+				.builder()
+				.id(exam.getId())
+				.title(exam.getTitle())
+				.duration(exam.getDuration())
+				.createdAt(exam.getCreatedAt())
+				.updatedAt(exam.getUpdatedAt())
+				.examCode(exam.getExamCode())
+				.build();
 	}
 
 	public Exam requestToEntity(ExamRequest examRequest) {
 		Exam exam = new Exam();
 		exam.setTitle(examRequest.getTitle());
 		exam.setDuration(examRequest.getDuration());
+		exam.setExamCode(examRequest.getExamCode());
 
 		return exam;
 	}
@@ -27,5 +35,6 @@ public class ExamMapper {
 		exam.setTitle(examRequest.getTitle());
 		exam.setDuration(examRequest.getDuration());
 		exam.setUpdatedAt(LocalDateTime.now());
+		exam.setExamCode(examRequest.getExamCode());
 	}
 }

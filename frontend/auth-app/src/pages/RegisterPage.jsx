@@ -2,10 +2,13 @@ import { useState } from 'react'
 import { register } from '../api/authApi'
 import { getApiMessage } from '../api/httpClient'
 
+const vietnamesePhonePattern = /^(0|\+84)(3|5|7|8|9)[0-9]{8}$/
+
 function RegisterPage({ onRegisterSuccess }) {
   const [form, setForm] = useState({
     name: '',
     email: '',
+    phoneNumber: '',
     password: '',
     confirmPassword: '',
   })
@@ -23,13 +26,23 @@ function RegisterPage({ onRegisterSuccess }) {
     event.preventDefault()
     setError('')
 
-    if (!form.name.trim() || !form.email.trim() || !form.password) {
+    if (
+      !form.name.trim() ||
+      !form.email.trim() ||
+      !form.phoneNumber.trim() ||
+      !form.password
+    ) {
       setError('Please fill in all required fields.')
       return
     }
 
     if (form.password.length < 6) {
       setError('Password must be at least 6 characters.')
+      return
+    }
+
+    if (!vietnamesePhonePattern.test(form.phoneNumber.trim())) {
+      setError('Please enter a valid Vietnamese phone number.')
       return
     }
 
@@ -44,6 +57,7 @@ function RegisterPage({ onRegisterSuccess }) {
       await register({
         name: form.name.trim(),
         email: form.email.trim(),
+        phoneNumber: form.phoneNumber.trim(),
         password: form.password,
       })
       onRegisterSuccess(form.email.trim())
@@ -86,6 +100,30 @@ function RegisterPage({ onRegisterSuccess }) {
           autoComplete="email"
           required
         />
+      </div>
+
+      <div>
+        <label
+          className="text-sm font-medium text-slate-700"
+          htmlFor="phone-number"
+        >
+          Phone number
+        </label>
+        <input
+          id="phone-number"
+          name="phoneNumber"
+          type="tel"
+          value={form.phoneNumber}
+          onChange={updateField}
+          className="input-control mt-2"
+          autoComplete="tel"
+          placeholder="0912345678 or +84912345678"
+          pattern="^(0|\+84)(3|5|7|8|9)[0-9]{8}$"
+          required
+        />
+        <p className="mt-2 text-xs leading-5 text-slate-500">
+          Use a Vietnamese mobile number beginning with 0 or +84.
+        </p>
       </div>
 
       <div>

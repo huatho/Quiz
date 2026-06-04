@@ -12,4 +12,7 @@ public class ExamRequest {
 	@Positive
 	private double duration;
 
+	@NotBlank
+	private String examCode;
+
 }

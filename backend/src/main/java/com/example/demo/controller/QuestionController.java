@@ -43,7 +43,7 @@ public class QuestionController {
 
 		return ResponseEntity
 				.status(SuccessCode.CREATED.getHttpStatus())
-				.body(ApiResponse.success(SuccessCode.SUCCESS, questionResponse));
+				.body(ApiResponse.success(SuccessCode.CREATED, questionResponse));
 	}
 
 	@PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -56,7 +56,7 @@ public class QuestionController {
 
 		return ResponseEntity
 				.status(SuccessCode.CREATED.getHttpStatus())
-				.body(ApiResponse.success(SuccessCode.SUCCESS, listQuestionResponse));
+				.body(ApiResponse.success(SuccessCode.CREATED, listQuestionResponse));
 	}
 
 	@PutMapping("/{questionId}")

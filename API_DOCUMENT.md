@@ -1,59 +1,23 @@
-# Quiz Backend API Document
+# Quiz Online API Document
 
-## 1. Overview
+This document describes the REST API implemented by the current Spring Boot
+backend as of June 4, 2026.
 
-This document describes the REST API endpoints for the Quiz Backend system.
-
-The backend is built with Spring Boot and provides APIs for:
-
-- User registration and email verification
-- Login with JWT access token
-- Refresh token
-- Password update
-- Exam CRUD
-- Question CRUD
-- Importing questions from Excel file
-
-## 2. Base URL
+## 1. Base URL
 
 ```http
 http://localhost:8383
 ```
 
-## 3. Authentication
-
-Most APIs require JWT authentication.
-
-Send the access token in the request header:
+The configured frontend development origin is:
 
 ```http
-Authorization: Bearer {accessToken}
+http://localhost:3000
 ```
 
-Public APIs:
+## 2. Common Response Format
 
-```http
-POST /auth/register
-POST /auth/login
-POST /auth/refresh-token
-GET  /auth/verify-email
-```
-
-Protected APIs:
-
-```http
-/users/**
-/exams/**
-/exams/{examId}/questions/**
-```
-
----
-
-# 4. Common Response Format
-
-The project uses a common response wrapper.
-
-Example success response:
+Most endpoints return an `ApiResponse<T>` wrapper:
 
 ```json
 {
@@ -63,7 +27,7 @@ Example success response:
 }
 ```
 
-For endpoints that do not return data:
+For responses without a payload:
 
 ```json
 {
@@ -73,51 +37,120 @@ For endpoints that do not return data:
 }
 ```
 
----
+The current implementation does not include a numeric `status` property in the
+response body. HTTP status is returned through the HTTP response itself.
 
-# 5. Authentication APIs
+### Success Codes
 
-## 5.1 Register
+| Code | Message | HTTP Status |
+|---|---|---|
+| `SUCCESS` | Success | `200 OK` |
+| `CREATED` | Created successfully | `201 Created` |
+| `UPDATED` | Updated successfully | `200 OK` |
+| `DELETED` | Deleted successfully | `200 OK` |
 
-Create a new user account and send an email verification link.
+### Common Error Response
 
-### Endpoint
+```json
+{
+  "code": "INVALID_REQUEST",
+  "message": "Invalid request data",
+  "data": null
+}
+```
+
+JWT filter errors currently use a different response shape:
+
+```json
+{
+  "message": "Access token has expired"
+}
+```
+
+## 3. Authentication
+
+Protected APIs require:
+
+```http
+Authorization: Bearer {accessToken}
+```
+
+Public endpoints:
 
 ```http
 POST /auth/register
+POST /auth/login
+POST /auth/refresh-token
+POST /auth/logout
+GET  /auth/verify-email
 ```
 
-### Authentication
+Protected endpoint groups:
 
-Not required.
+```http
+/users/**
+/exams/**
+/exams/{examId}/questions/**
+```
 
-### Request Body
+### Token Storage Contract
+
+- Access token: returned in JSON and stored by the frontend in `localStorage`.
+- Refresh token: sent only as an HttpOnly Secure cookie.
+- The frontend uses Axios with `withCredentials: true`.
+- The backend stores only a SHA-256 hash of the refresh token.
+- Login and refresh both replace the user's previous refresh token.
+
+Refresh cookie attributes:
+
+```text
+Name: refreshToken
+HttpOnly: true
+Secure: true
+SameSite: Strict
+Path: /auth
+Max-Age: REFRESH_TOKEN_EXPIRATION_DAYS
+```
+
+The cookie and database refresh-token expiration both use
+`REFRESH_TOKEN_EXPIRATION_DAYS`.
+
+## 4. Authentication APIs
+
+### 4.1 Register
+
+Creates a new inactive `STUDENT` account and sends an email verification link.
+
+```http
+POST /auth/register
+Content-Type: application/json
+```
+
+Request:
 
 ```json
 {
   "name": "Nguyen Van A",
-  "email": "user@example.com",
+  "email": "student@example.com",
+  "phoneNumber": "0912345678",
   "password": "123456"
 }
 ```
 
-### Validation Rules
+Validation:
 
-| Field | Type | Required | Rule |
-|---|---|---|---|
-| name | string | Yes | Not blank |
-| email | string | Yes | Must be valid email format |
-| password | string | Yes | Minimum 6 characters |
+| Field | Required | Rule |
+|---|---|---|
+| `name` | Yes | Not blank |
+| `email` | Yes | Valid email, not blank |
+| `phoneNumber` | Yes | Vietnamese mobile format: starts with `0` or `+84`, then `3`, `5`, `7`, `8`, or `9`, followed by 8 digits |
+| `password` | Yes | Not blank, minimum 6 characters |
 
-### Success Response
-
-HTTP Status:
+Success:
 
 ```http
 201 Created
 ```
-
-Response body:
 
 ```json
 {
@@ -127,90 +160,56 @@ Response body:
 }
 ```
 
-### Notes
+Notes:
 
-After registration, the system sends a verification email to the user's email address.  
-The verification token expires after 15 minutes.
+- Registration always assigns role `STUDENT`.
+- The account cannot log in until email verification succeeds.
+- The email verification token expires after 15 minutes.
+- Registering again with an inactive email updates that inactive account and sends
+  a new verification token.
 
----
-
-## 5.2 Verify Email
-
-Verify a user's email address using the token sent by email.
-
-### Endpoint
+### 4.2 Verify Email
 
 ```http
 GET /auth/verify-email?token={token}
 ```
 
-### Authentication
+Query:
 
-Not required.
+| Name | Required | Description |
+|---|---|---|
+| `token` | Yes | Verification token from email |
 
-### Query Parameters
+Behavior:
 
-| Parameter | Type | Required | Description |
-|---|---|---|---|
-| token | string | Yes | Email verification token |
+- Valid token: redirects to `{BASE_URL_FE}/verify-email/success`.
+- Invalid or expired token: redirects to `{BASE_URL_FE}/verify-email/failed`.
 
-### Success Behavior
+### 4.3 Login
 
-If the token is valid, the backend redirects to:
-
-```http
-{BASE_URL_FE}/verify-email/success
-```
-
-### Failed Behavior
-
-If the token is invalid or expired, the backend redirects to:
-
-```http
-{BASE_URL_FE}/verify-email/failed
-```
-
----
-
-## 5.3 Login
-
-Login with email and password.
-
-### Endpoint
+Authenticates an active account, creates an access token, and sets the refresh
+cookie.
 
 ```http
 POST /auth/login
+Content-Type: application/json
 ```
 
-### Authentication
-
-Not required.
-
-### Request Body
+Request:
 
 ```json
 {
-  "email": "user@example.com",
+  "email": "student@example.com",
   "password": "123456"
 }
 ```
 
-### Validation Rules
-
-| Field | Type | Required | Rule |
-|---|---|---|---|
-| email | string | Yes | Not blank |
-| password | string | Yes | Not blank |
-
-### Success Response
-
-HTTP Status:
+Success:
 
 ```http
 200 OK
+Set-Cookie: refreshToken=...; Path=/auth; Max-Age={configured seconds}; Secure; HttpOnly; SameSite=Strict
 ```
-
-Response body:
 
 ```json
 {
@@ -218,142 +217,177 @@ Response body:
   "message": "Success",
   "data": {
     "accessToken": "jwt_access_token",
-    "refreshToken": "refresh_token",
-    "refreshTokenExpiryDate": "2026-06-26T10:00:00"
+    "refreshTokenExpiryDate": "2026-07-04T10:00:00"
   }
 }
 ```
 
----
+The raw refresh token is not returned in the JSON body.
 
-## 5.4 Refresh Token
+### 4.4 Refresh Access Token
 
-Generate a new access token using a valid refresh token.
-
-### Endpoint
+Uses the `refreshToken` cookie, rotates it, and returns a new access token.
 
 ```http
 POST /auth/refresh-token
+Cookie: refreshToken={rawRefreshToken}
 ```
 
-### Authentication
+No request body is used.
 
-Not required.
-
-### Request Body
-
-```json
-{
-  "refreshToken": "your_refresh_token"
-}
-```
-
-### Success Response
-
-HTTP Status:
+Success:
 
 ```http
 200 OK
+Set-Cookie: refreshToken=...; Path=/auth; Max-Age={configured seconds}; Secure; HttpOnly; SameSite=Strict
 ```
-
-Response body example:
 
 ```json
 {
   "code": "SUCCESS",
   "message": "Success",
   "data": {
-    "accessToken": "new_jwt_access_token"
+    "accessToken": "new_jwt_access_token",
+    "refreshTokenExpiryDate": "2026-07-04T10:30:00"
   }
 }
 ```
 
----
+Frontend behavior:
 
-# 6. User APIs
+- A protected request returning `401` triggers one shared refresh request.
+- Concurrent failed requests wait for the same refresh operation.
+- After refresh succeeds, the frontend retries each original request.
+- If refresh fails, the frontend removes the access token and returns to login.
 
-## 6.1 Change Password
+### 4.5 Logout
 
-Change the password of the current authenticated user.
-
-### Endpoint
-
-```http
-PUT /users/me/password
-```
-
-### Authentication
-
-Required.
-
-### Headers
+Revokes the current refresh token and clears its HttpOnly cookie. The operation is
+idempotent, so it also succeeds when the cookie is missing.
 
 ```http
-Authorization: Bearer {accessToken}
+POST /auth/logout
+Cookie: refreshToken={rawRefreshToken}
 ```
 
-### Request Body
-
-```json
-{
-  "oldPassword": "old_password",
-  "newPassword": "new_password"
-}
-```
-
-### Success Response
-
-HTTP Status:
+Success:
 
 ```http
 200 OK
+Set-Cookie: refreshToken=; Path=/auth; Max-Age=0; Secure; HttpOnly; SameSite=Strict
 ```
 
-Response body:
+## 5. User APIs
+
+All user APIs require an access token.
+
+### 5.1 Get Current User
+
+```http
+GET /users/me
+Authorization: Bearer {accessToken}
+```
+
+Success:
 
 ```json
 {
   "code": "SUCCESS",
   "message": "Success",
+  "data": {
+    "email": "student@example.com",
+    "name": "Nguyen Van A",
+    "phoneNumber": "0912345678",
+    "role": "STUDENT"
+  }
+}
+```
+
+Possible roles are `ADMIN`, `STUDENT`, and `TEACHER`.
+
+### 5.2 Change Password
+
+```http
+PUT /users/me/password
+Authorization: Bearer {accessToken}
+Content-Type: application/json
+```
+
+Request:
+
+```json
+{
+  "oldPassword": "old_password",
+  "newPassword": "new_password",
+  "confirmPassword": "new_password"
+}
+```
+
+Validation:
+
+- All fields are required and must not be blank.
+- `oldPassword` must match the current password.
+- `confirmPassword` must match `newPassword`.
+- `newPassword` must differ from the current password.
+
+Success:
+
+```json
+{
+  "code": "UPDATED",
+  "message": "Updated successfully",
   "data": null
 }
 ```
 
----
+After a successful password change, all refresh tokens for the user are revoked.
 
-# 7. Exam APIs
+## 6. Exam APIs
 
-All exam APIs require authentication.
+All exam APIs require authentication. Every operation is scoped to the authenticated
+user through `examId` and user ownership.
 
-## 7.1 Get Current User's Exams
+The backend currently does not restrict these endpoints to `TEACHER` role.
 
-Get all exams that belong to the current authenticated user.
+### Exam Request
 
-### Endpoint
+```json
+{
+  "title": "Java Basic Quiz",
+  "duration": 30,
+  "examCode": "JAVA-BASIC-01"
+}
+```
+
+Validation:
+
+| Field | Required | Rule |
+|---|---|---|
+| `title` | Yes | Not blank |
+| `duration` | Yes | Positive number |
+| `examCode` | Yes | Not blank |
+
+### Exam Response
+
+```json
+{
+  "id": 1,
+  "title": "Java Basic Quiz",
+  "duration": 30.0,
+  "createdAt": "2026-06-04T10:00:00",
+  "updatedAt": null,
+  "examCode": "JAVA-BASIC-01"
+}
+```
+
+### 6.1 List Current User's Exams
 
 ```http
 GET /exams
-```
-
-### Authentication
-
-Required.
-
-### Headers
-
-```http
 Authorization: Bearer {accessToken}
 ```
 
-### Success Response
-
-HTTP Status:
-
-```http
-200 OK
-```
-
-Response body:
+Success:
 
 ```json
 {
@@ -363,113 +397,39 @@ Response body:
     {
       "id": 1,
       "title": "Java Basic Quiz",
-      "duration": 30,
-      "createdAt": "2026-05-27T10:00:00",
-      "updatedAt": null
+      "duration": 30.0,
+      "createdAt": "2026-06-04T10:00:00",
+      "updatedAt": null,
+      "examCode": "JAVA-BASIC-01"
     }
   ]
 }
 ```
 
----
-
-## 7.2 Get Exam Detail
-
-Get a specific exam by ID.
-
-### Endpoint
+### 6.2 Get Exam Detail
 
 ```http
 GET /exams/{examId}
-```
-
-### Authentication
-
-Required.
-
-### Path Parameters
-
-| Parameter | Type | Required | Description |
-|---|---|---|---|
-| examId | number | Yes | Exam ID |
-
-### Headers
-
-```http
 Authorization: Bearer {accessToken}
 ```
 
-### Success Response
+Returns one owned exam using the Exam Response shape.
 
-HTTP Status:
-
-```http
-200 OK
-```
-
-Response body:
-
-```json
-{
-  "code": "SUCCESS",
-  "message": "Success",
-  "data": {
-    "id": 1,
-    "title": "Java Basic Quiz",
-    "duration": 30,
-    "createdAt": "2026-05-27T10:00:00",
-    "updatedAt": null
-  }
-}
-```
-
----
-
-## 7.3 Create Exam
-
-Create a new exam for the current authenticated user.
-
-### Endpoint
+### 6.3 Create Exam
 
 ```http
 POST /exams
-```
-
-### Authentication
-
-Required.
-
-### Headers
-
-```http
 Authorization: Bearer {accessToken}
+Content-Type: application/json
 ```
 
-### Request Body
+Use the Exam Request body.
 
-```json
-{
-  "title": "Java Basic Quiz",
-  "duration": 30
-}
-```
-
-### Validation Rules
-
-| Field | Type | Required | Rule |
-|---|---|---|---|
-| title | string | Yes | Not blank |
-| duration | number | Yes | Must be positive |
-
-### Success Response
-
-HTTP Status:
+Success:
 
 ```http
 201 Created
 ```
-
-Response body:
 
 ```json
 {
@@ -478,118 +438,33 @@ Response body:
   "data": {
     "id": 1,
     "title": "Java Basic Quiz",
-    "duration": 30,
-    "createdAt": "2026-05-27T10:00:00",
-    "updatedAt": null
+    "duration": 30.0,
+    "createdAt": "2026-06-04T10:00:00",
+    "updatedAt": null,
+    "examCode": "JAVA-BASIC-01"
   }
 }
 ```
 
----
-
-## 7.4 Update Exam
-
-Update an existing exam.
-
-### Endpoint
+### 6.4 Update Exam
 
 ```http
 PUT /exams/{examId}
-```
-
-### Authentication
-
-Required.
-
-### Path Parameters
-
-| Parameter | Type | Required | Description |
-|---|---|---|---|
-| examId | number | Yes | Exam ID |
-
-### Headers
-
-```http
 Authorization: Bearer {accessToken}
+Content-Type: application/json
 ```
 
-### Request Body
+Use the Exam Request body. The response code is `UPDATED`, and `updatedAt` is set
+to the current backend time.
 
-```json
-{
-  "title": "Updated Java Quiz",
-  "duration": 45
-}
-```
-
-### Validation Rules
-
-| Field | Type | Required | Rule |
-|---|---|---|---|
-| title | string | Yes | Not blank |
-| duration | number | Yes | Must be positive |
-
-### Success Response
-
-HTTP Status:
-
-```http
-200 OK
-```
-
-Response body:
-
-```json
-{
-  "code": "UPDATED",
-  "message": "Updated successfully",
-  "data": {
-    "id": 1,
-    "title": "Updated Java Quiz",
-    "duration": 45,
-    "createdAt": "2026-05-27T10:00:00",
-    "updatedAt": "2026-05-27T11:00:00"
-  }
-}
-```
-
----
-
-## 7.5 Delete Exam
-
-Delete an existing exam.
-
-### Endpoint
+### 6.5 Delete Exam
 
 ```http
 DELETE /exams/{examId}
-```
-
-### Authentication
-
-Required.
-
-### Path Parameters
-
-| Parameter | Type | Required | Description |
-|---|---|---|---|
-| examId | number | Yes | Exam ID |
-
-### Headers
-
-```http
 Authorization: Bearer {accessToken}
 ```
 
-### Success Response
-
-HTTP Status:
-
-```http
-200 OK
-```
-
-Response body:
+Success:
 
 ```json
 {
@@ -599,39 +474,15 @@ Response body:
 }
 ```
 
----
+Deleting an exam cascades to its questions.
 
-# 8. Question APIs
+## 7. Question APIs
 
-All question APIs require authentication.
+All question APIs require authentication and ownership of the parent exam.
 
-## 8.1 Create Question
+There is currently no endpoint to list or get questions.
 
-Create a new question for an exam.
-
-### Endpoint
-
-```http
-POST /exams/{examId}/questions
-```
-
-### Authentication
-
-Required.
-
-### Path Parameters
-
-| Parameter | Type | Required | Description |
-|---|---|---|---|
-| examId | number | Yes | Exam ID |
-
-### Headers
-
-```http
-Authorization: Bearer {accessToken}
-```
-
-### Request Body
+### Question Request
 
 ```json
 {
@@ -644,291 +495,157 @@ Authorization: Bearer {accessToken}
 }
 ```
 
-### Validation Rules
+Validation:
 
-| Field | Type | Required | Rule |
-|---|---|---|---|
-| questionText | string | Yes | Not blank |
-| answer1 | string | Yes | Not blank |
-| answer2 | string | Yes | Not blank |
-| answer3 | string | Yes | Not blank |
-| answer4 | string | Yes | Not blank |
-| correctAnswer | number | Yes | Min 1, max 4 |
+| Field | Required | Rule |
+|---|---|---|
+| `questionText` | Yes | Not blank |
+| `answer1` | Yes | Not blank |
+| `answer2` | Yes | Not blank |
+| `answer3` | Yes | Not blank |
+| `answer4` | Yes | Not blank |
+| `correctAnswer` | Yes | Integer from 1 to 4 |
 
-### Success Response
-
-HTTP Status:
-
-```http
-201 Created
-```
-
-Response body:
+### Question Response
 
 ```json
 {
-  "code": "SUCCESS",
-  "message": "Success",
-  "data": {
-    "id": 1,
-    "questionText": "Java is a programming language?",
-    "answer1": "True",
-    "answer2": "False",
-    "answer3": "Maybe",
-    "answer4": "None",
-    "correctAnswer": 1
-  }
+  "id": 1,
+  "questionText": "Java is a programming language?",
+  "answer1": "True",
+  "answer2": "False",
+  "answer3": "Maybe",
+  "answer4": "None",
+  "correctAnswer": 1
 }
 ```
 
----
+### 7.1 Create Question
 
-## 8.2 Import Questions From Excel
+```http
+POST /exams/{examId}/questions
+Authorization: Bearer {accessToken}
+Content-Type: application/json
+```
 
-Import multiple questions from an Excel file.
+Success uses HTTP `201 Created` and response wrapper code `CREATED`.
 
-### Endpoint
+### 7.2 Import Questions From Excel
 
 ```http
 POST /exams/{examId}/questions/import
-```
-
-### Authentication
-
-Required.
-
-### Content-Type
-
-```http
-multipart/form-data
-```
-
-### Path Parameters
-
-| Parameter | Type | Required | Description |
-|---|---|---|---|
-| examId | number | Yes | Exam ID |
-
-### Headers
-
-```http
 Authorization: Bearer {accessToken}
+Content-Type: multipart/form-data
 ```
 
-### Form Data
+Form data:
 
-| Field | Type | Required | Description |
-|---|---|---|---|
-| file | file | Yes | Excel `.xlsx` file |
+| Field | Required | Description |
+|---|---|---|
+| `file` | Yes | Non-empty `.xlsx` workbook |
 
-### Excel Format
-
-The first row is treated as the header row.  
-Question data starts from the second row.
+The first sheet is used. Row 1 is treated as a header, and data starts at row 2.
 
 | Column A | Column B | Column C | Column D | Column E | Column F |
 |---|---|---|---|---|---|
 | Question Text | Answer 1 | Answer 2 | Answer 3 | Answer 4 | Correct Answer |
 
-Example:
+Rules:
 
-| Question Text | Answer 1 | Answer 2 | Answer 3 | Answer 4 | Correct Answer |
-|---|---|---|---|---|---|
-| What is Java? | Programming language | Database | Operating system | Browser | 1 |
-| Which keyword creates inheritance in Java? | this | super | extends | implements | 3 |
+- Every required cell must contain a value.
+- Correct Answer must parse as an integer from 1 to 4.
+- Any parsing or workbook error returns `INVALID_REQUEST`.
 
-### Import Rules
+Success uses HTTP `201 Created` and response wrapper code `CREATED`. Response data
+is an array of Question Response objects.
 
-- File must not be empty.
-- Each row must have all required cells.
-- `Correct Answer` must be a number from `1` to `4`.
-- If any row is invalid, the API returns a bad request error.
-
-### Success Response
-
-HTTP Status:
-
-```http
-201 Created
-```
-
-Response body:
-
-```json
-{
-  "code": "SUCCESS",
-  "message": "Success",
-  "data": [
-    {
-      "id": 1,
-      "questionText": "What is Java?",
-      "answer1": "Programming language",
-      "answer2": "Database",
-      "answer3": "Operating system",
-      "answer4": "Browser",
-      "correctAnswer": 1
-    },
-    {
-      "id": 2,
-      "questionText": "Which keyword creates inheritance in Java?",
-      "answer1": "this",
-      "answer2": "super",
-      "answer3": "extends",
-      "answer4": "implements",
-      "correctAnswer": 3
-    }
-  ]
-}
-```
-
----
-
-## 8.3 Update Question
-
-Update an existing question in an exam.
-
-### Endpoint
+### 7.3 Update Question
 
 ```http
 PUT /exams/{examId}/questions/{questionId}
-```
-
-### Authentication
-
-Required.
-
-### Path Parameters
-
-| Parameter | Type | Required | Description |
-|---|---|---|---|
-| examId | number | Yes | Exam ID |
-| questionId | number | Yes | Question ID |
-
-### Headers
-
-```http
 Authorization: Bearer {accessToken}
+Content-Type: application/json
 ```
 
-### Request Body
+Uses the Question Request body and returns code `UPDATED`.
 
-```json
-{
-  "questionText": "Updated question?",
-  "answer1": "Option A",
-  "answer2": "Option B",
-  "answer3": "Option C",
-  "answer4": "Option D",
-  "correctAnswer": 2
-}
-```
-
-### Validation Rules
-
-| Field | Type | Required | Rule |
-|---|---|---|---|
-| questionText | string | Yes | Not blank |
-| answer1 | string | Yes | Not blank |
-| answer2 | string | Yes | Not blank |
-| answer3 | string | Yes | Not blank |
-| answer4 | string | Yes | Not blank |
-| correctAnswer | number | Yes | Min 1, max 4 |
-
-### Success Response
-
-HTTP Status:
-
-```http
-200 OK
-```
-
-Response body:
-
-```json
-{
-  "code": "UPDATED",
-  "message": "Updated successfully",
-  "data": {
-    "id": 1,
-    "questionText": "Updated question?",
-    "answer1": "Option A",
-    "answer2": "Option B",
-    "answer3": "Option C",
-    "answer4": "Option D",
-    "correctAnswer": 2
-  }
-}
-```
-
----
-
-## 8.4 Delete Question
-
-Delete a question from an exam.
-
-### Endpoint
+### 7.4 Delete Question
 
 ```http
 DELETE /exams/{examId}/questions/{questionId}
-```
-
-### Authentication
-
-Required.
-
-### Path Parameters
-
-| Parameter | Type | Required | Description |
-|---|---|---|---|
-| examId | number | Yes | Exam ID |
-| questionId | number | Yes | Question ID |
-
-### Headers
-
-```http
 Authorization: Bearer {accessToken}
 ```
 
-### Success Response
+Returns code `DELETED` and `data: null`.
 
-HTTP Status:
+## 8. Error Codes
 
-```http
-200 OK
+| Code | HTTP Status | Message |
+|---|---|---|
+| `INTERNAL_SERVER_ERROR` | 500 | Internal server error |
+| `INVALID_REQUEST` | 400 | Invalid request data |
+| `DATA_CONFLICT` | 409 | Data conflicts with an existing resource |
+| `NOT_FOUND` | 404 | Resource not found |
+| `API_NOT_FOUND` | 404 | API endpoint not found |
+| `BAD_CREDENTIALS` | 401 | Email or password is incorrect |
+| `UNAUTHENTICATED` | 401 | Authentication is required |
+| `FORBIDDEN` | 403 | You do not have permission to access this resource |
+| `EMAIL_ALREADY_EXISTS` | 409 | Email already exists |
+| `INVALID_EMAIL_VERIFICATION_TOKEN` | 400 | Invalid email verification token |
+| `EMAIL_VERIFICATION_TOKEN_EXPIRED` | 400 | Email verification token has expired |
+| `ACCESS_TOKEN_EXPIRED` | 401 | Access token has expired |
+| `INVALID_ACCESS_TOKEN` | 401 | Invalid access token |
+| `MISSING_ACCESS_TOKEN` | 401 | Access token is missing |
+| `INVALID_REFRESH_TOKEN` | 401 | Invalid refresh token |
+| `REFRESH_TOKEN_EXPIRED` | 401 | Refresh token has expired |
+| `TOKEN_USER_MISMATCH` | 401 | Access token and refresh token do not belong to the same user |
+| `OLD_PASSWORD_INCORRECT` | 400 | Old password is incorrect |
+| `PASSWORD_CONFIRMATION_MISMATCH` | 400 | Password confirmation does not match |
+| `PASSWORD_UNCHANGED` | 400 | New password must be different from old password |
+| `EMAIL_SEND_FAILED` | 500 | Failed to send email |
+
+Not every declared error code is currently emitted by a dedicated handler.
+
+## 9. Frontend Integration
+
+The React frontend uses these API modules:
+
+```text
+src/api/authApi.js       register, login, manual refresh, logout
+src/api/userApi.js       current user, change password
+src/api/examApi.js       exam CRUD
+src/api/questionApi.js   question create/import/update/delete
+src/api/httpClient.js    base URL, bearer token, refresh and retry interceptors
 ```
 
-Response body:
+Frontend behavior:
 
-```json
-{
-  "code": "DELETED",
-  "message": "Deleted successfully",
-  "data": null
-}
-```
+- `VITE_API_BASE_URL` supplies the API base URL.
+- API errors are displayed from `err.response.data.message`.
+- `GET /users/me` determines whether Student Home or Teacher Dashboard is shown.
+- Access token is stored in `localStorage`.
+- Refresh token is never read by JavaScript and is sent by the browser cookie.
+- Teacher exam and question management uses the protected API.
+- Student quiz actions are placeholders because matching backend APIs do not exist.
 
----
+## 10. Known Contract Gaps
 
-# 9. Status Codes
+- The common response project rule mentions a numeric `status`, but the implemented
+  `ApiResponse` contains only `code`, `message`, and `data`.
+- The frontend cannot reload questions because no question list endpoint exists.
+- There are no APIs for public exam discovery, joining by exam code, taking an exam,
+  submitting answers, or viewing results.
+- `ExamResult` and `ExamResultDetail` are scaffolding only: they are not mapped with
+  `@Entity` and have no API layer.
+- Role-specific pages exist in the frontend, but backend endpoints are not restricted
+  by role.
 
-| HTTP Status | Meaning |
-|---|---|
-| 200 OK | Request successful |
-| 201 Created | Resource created successfully |
-| 400 Bad Request | Invalid request data |
-| 401 Unauthorized | Missing or invalid authentication token |
-| 403 Forbidden | User does not have permission |
-| 404 Not Found | Resource not found |
-| 500 Internal Server Error | Unexpected server error |
+## 11. Environment Configuration
 
----
-
-# 10. Environment Configuration
-
-Required environment variables:
+Backend variables:
 
 ```bash
-JWT_SECRET=your_jwt_secret_key
+JWT_SECRET=replace_with_a_long_secret
 JWT_ACCESS_TOKEN_EXPIRATION=900000
 REFRESH_TOKEN_EXPIRATION_DAYS=30
 
@@ -937,42 +654,17 @@ MAIL_PASSWORD=your_app_password
 
 BASE_URL_FE=http://localhost:3000
 BASE_URL_BE=http://localhost:8383
-```
 
-Database configuration:
-
-```bash
 SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/project_03302026
 SPRING_DATASOURCE_USERNAME=postgres
 SPRING_DATASOURCE_PASSWORD=your_database_password
 ```
 
----
+Frontend variable:
 
-# 11. Postman Testing Flow
-
-Recommended testing order:
-
-1. Register a new account.
-2. Open the verification link from email.
-3. Login with verified email and password.
-4. Copy the `accessToken`.
-5. Add this header to protected requests:
-
-```http
-Authorization: Bearer {accessToken}
+```bash
+VITE_API_BASE_URL=http://localhost:8383
 ```
 
-6. Create an exam.
-7. Create questions manually or import questions from Excel.
-8. Update or delete exams/questions.
-
----
-
-# 12. Notes
-
-- Email verification token expires after 15 minutes.
-- Access token expiration is configured by `JWT_ACCESS_TOKEN_EXPIRATION`.
-- Refresh token expiration is configured by `REFRESH_TOKEN_EXPIRATION_DAYS`.
-- Users can only access and manage their own exams and questions.
-- The backend runs on port `8383` by default.
+For deployments beyond local development, serve the API over HTTPS so the Secure
+refresh cookie is transmitted correctly.

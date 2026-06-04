@@ -9,9 +9,6 @@ import com.example.demo.entity.Question;
 @Component
 public class QuestionMapper {
 	public Question requestToEntity(QuestionRequest questionRequest) {
-		if (questionRequest == null) {
-			return null;
-		}
 		Question question = new Question();
 		question.setQuestionText(questionRequest.getQuestionText());
 		question.setAnswer1(questionRequest.getAnswer1());

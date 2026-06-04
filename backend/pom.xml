@@ -65,10 +65,6 @@
 			<scope>test</scope>
 		</dependency>
 		<dependency>
-		    <groupId>org.postgresql</groupId>
-		    <artifactId>postgresql</artifactId>
-		</dependency>
-		<dependency>
 	        <groupId>io.jsonwebtoken</groupId>
 	        <artifactId>jjwt-api</artifactId>
 	        <version>0.13.0</version>

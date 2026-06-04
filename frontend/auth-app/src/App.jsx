@@ -1,7 +1,13 @@
-import { useState } from 'react'
-import { clearAuthTokens, getAccessToken, getApiMessage } from './api/httpClient'
-import { refreshToken } from './api/authApi'
-import DashboardPage from './pages/DashboardPage'
+import { useCallback, useEffect, useState } from 'react'
+import {
+  clearAuthTokens,
+  getAccessToken,
+  getApiMessage,
+  SESSION_EXPIRED_EVENT,
+} from './api/httpClient'
+import { logout, refreshToken } from './api/authApi'
+import { getCurrentUser } from './api/userApi'
+import HomePage from './pages/HomePage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 
@@ -44,6 +50,9 @@ function VerificationPendingView({ email, onBackToLogin, onRegisterAgain }) {
 function App() {
   const [activeView, setActiveView] = useState('login')
   const [isAuthenticated, setIsAuthenticated] = useState(Boolean(getAccessToken()))
+  const [currentUser, setCurrentUser] = useState(null)
+  const [isLoadingUser, setIsLoadingUser] = useState(Boolean(getAccessToken()))
+  const [profileError, setProfileError] = useState('')
   const [sessionMessage, setSessionMessage] = useState('')
   const [registeredEmail, setRegisteredEmail] = useState('')
   const [isRefreshingSession, setIsRefreshingSession] = useState(false)
@@ -52,7 +61,49 @@ function App() {
   const isVerificationPending = activeView === 'verificationPending'
   const pathname = window.location.pathname
 
+  const loadCurrentUser = useCallback(async () => {
+    setIsLoadingUser(true)
+    setProfileError('')
+
+    try {
+      const user = await getCurrentUser()
+      setCurrentUser(user)
+    } catch (err) {
+      setCurrentUser(null)
+      setProfileError(getApiMessage(err, 'Unable to load your account profile.'))
+    } finally {
+      setIsLoadingUser(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      return undefined
+    }
+
+    const timerId = window.setTimeout(loadCurrentUser, 0)
+
+    return () => window.clearTimeout(timerId)
+  }, [isAuthenticated, loadCurrentUser])
+
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      setIsAuthenticated(false)
+      setCurrentUser(null)
+      setProfileError('')
+      setIsLoadingUser(false)
+      setActiveView('login')
+      setSessionMessage('Your session expired. Please sign in again.')
+    }
+
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired)
+
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired)
+  }, [])
+
   const handleLoginSuccess = () => {
+    setIsLoadingUser(true)
+    setProfileError('')
     setIsAuthenticated(true)
     setSessionMessage('You are ready to start practicing quizzes.')
   }
@@ -62,9 +113,13 @@ function App() {
     setActiveView('verificationPending')
   }
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await logout().catch(() => undefined)
     clearAuthTokens()
     setIsAuthenticated(false)
+    setCurrentUser(null)
+    setProfileError('')
+    setIsLoadingUser(false)
     setSessionMessage('')
   }
 
@@ -75,6 +130,7 @@ function App() {
     try {
       await refreshToken()
       setIsAuthenticated(true)
+      await loadCurrentUser()
       setSessionMessage('Session refreshed successfully.')
     } catch (err) {
       setIsAuthenticated(false)
@@ -118,6 +174,39 @@ function App() {
   }
 
   if (isAuthenticated) {
+    if (isLoadingUser) {
+      return (
+        <main className="app-bg flex min-h-screen items-center justify-center px-4 text-slate-950">
+          <section className="surface-card w-full max-w-sm rounded-xl p-6 text-center">
+            <p className="text-sm font-semibold text-teal-700">Quiz Online</p>
+            <h1 className="mt-2 text-xl font-semibold">Loading your home...</h1>
+          </section>
+        </main>
+      )
+    }
+
+    if (profileError || !currentUser) {
+      return (
+        <main className="app-bg flex min-h-screen items-center justify-center px-4 text-slate-950">
+          <section className="surface-card w-full max-w-md rounded-xl p-6 text-center">
+            <p className="text-sm font-semibold text-red-600">Account profile</p>
+            <h1 className="mt-2 text-2xl font-semibold">Unable to open your home</h1>
+            <p className="mt-3 text-sm leading-6 text-slate-600">
+              {profileError || 'Your account profile is unavailable.'}
+            </p>
+            <div className="mt-6 grid gap-3 sm:grid-cols-2">
+              <button type="button" onClick={loadCurrentUser} className="btn btn-primary">
+                Try again
+              </button>
+              <button type="button" onClick={handleLogout} className="btn btn-secondary">
+                Sign out
+              </button>
+            </div>
+          </section>
+        </main>
+      )
+    }
+
     return (
       <>
         {sessionMessage && (
@@ -125,7 +214,8 @@ function App() {
             {sessionMessage}
           </div>
         )}
-        <DashboardPage
+        <HomePage
+          currentUser={currentUser}
           onLogout={handleLogout}
           onRefreshSession={handleRefreshSession}
           isRefreshingSession={isRefreshingSession}
@@ -152,6 +242,12 @@ function App() {
             </>
           )}
         </div>
+
+        {sessionMessage && (
+          <div className="mb-6 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800">
+            {sessionMessage}
+          </div>
+        )}
 
         {!isVerificationPending && (
           <div className="mb-6 grid grid-cols-2 rounded-lg bg-slate-100 p-1">

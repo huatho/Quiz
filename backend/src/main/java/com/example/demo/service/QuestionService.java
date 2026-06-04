@@ -10,6 +10,7 @@ import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.example.demo.common.exception.AppException;
@@ -49,6 +50,7 @@ public class QuestionService {
 		return question;
 	}
 
+	@Transactional
 	public QuestionResponse createQuestion(QuestionRequest questionRequest, Long examId, Long userId) {
 		Exam exam = getOwnedExam(examId, userId);
 		Question question = questionMapper.requestToEntity(questionRequest);
@@ -60,6 +62,7 @@ public class QuestionService {
 		return questionMapper.entityToResponse(savedQuestion);
 	}
 
+	@Transactional
 	public List<QuestionResponse> importListQuestion(MultipartFile file, Long examId, Long userId) {
 		if (file == null || file.isEmpty()) {
 			throw new AppException(ErrorCode.BAD_REQUEST);
@@ -102,15 +105,16 @@ public class QuestionService {
 			List<Question> listSavedQuestion = questionRepository.saveAll(questions);
 			exam.setUpdatedAt(LocalDateTime.now());
 			examRepository.save(exam);
-			return listSavedQuestion.stream().map(q -> {
-				return questionMapper.entityToResponse(q);
-			}).toList();
+			return listSavedQuestion.stream().map(questionMapper::entityToResponse).toList();
 
+		} catch (AppException e) {
+			throw e;
 		} catch (Exception e) {
 			throw new AppException(ErrorCode.BAD_REQUEST);
 		}
 	}
 
+	@Transactional
 	public QuestionResponse updateQuestion(Long examId, Long questionId, QuestionRequest questionRequest, Long userId) {
 		Exam exam = getOwnedExam(examId, userId);
 		Question question = getQuestionInExam(questionId, examId);
@@ -121,9 +125,12 @@ public class QuestionService {
 		return questionMapper.entityToResponse(updatedQuestion);
 	}
 
+	@Transactional
 	public void deleteQuestion(Long examId, Long questionId, Long userId) {
 		Exam exam = getOwnedExam(examId, userId);
 		Question question = getQuestionInExam(questionId, exam.getId());
 		questionRepository.delete(question);
+		exam.setUpdatedAt(LocalDateTime.now());
+		examRepository.save(exam);
 	}
 }

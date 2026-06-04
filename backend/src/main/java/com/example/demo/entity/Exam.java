@@ -20,26 +20,29 @@ import lombok.Setter;
 @Getter
 @Setter
 @Entity
-@Table(name = "exam")
+@Table(name = "exams")
 public class Exam {
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;
 
-	@Column
+	@Column(nullable = false)
 	private String title;
 
-	@Column
+	@Column(nullable = false)
 	private double duration;
 
-	@Column
+	@Column(nullable = false, unique = true)
+	private String examCode;
+
+	@Column(nullable = false)
 	private LocalDateTime createdAt;
 
 	@Column
 	private LocalDateTime updatedAt;
 
 	@ManyToOne(fetch = FetchType.LAZY)
-	@JoinColumn(name = "userId")
+	@JoinColumn(name = "userId", nullable = false)
 	private User user;
 
 	@OneToMany(mappedBy = "exam", cascade = CascadeType.ALL)
