@@ -24,25 +24,28 @@ public class User {
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;
 
-	@Column(nullable = false)
-	private String name;
-
 	@Column(nullable = false, unique = true)
 	private String email;
 
 	@Column(nullable = false)
 	private String password;
 
+	@Column(nullable = false)
+	private String name;
+
+	@Column(nullable = false)
+	private String phoneNumber;
+
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false)
 	private Role role;
-	
+
 	@Column(nullable = false)
 	private boolean active = false;
-	
+
 	@OneToMany(mappedBy = "user")
 	private List<Exam> exams;
-	
+
 	@OneToMany(mappedBy = "user")
 	private List<RefreshToken> refreshTokens;
 

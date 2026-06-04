@@ -15,6 +15,12 @@ public enum ErrorCode {
             "Invalid request data",
             HttpStatus.BAD_REQUEST
     ),
+
+    DATA_CONFLICT(
+            "DATA_CONFLICT",
+            "Data conflicts with an existing resource",
+            HttpStatus.CONFLICT
+    ),
     
     NOT_FOUND(
 		"NOT_FOUND",
@@ -101,6 +107,24 @@ public enum ErrorCode {
             "TOKEN_USER_MISMATCH",
             "Access token and refresh token do not belong to the same user",
             HttpStatus.UNAUTHORIZED
+    ),
+
+    OLD_PASSWORD_INCORRECT(
+            "OLD_PASSWORD_INCORRECT",
+            "Old password is incorrect",
+            HttpStatus.BAD_REQUEST
+    ),
+
+    PASSWORD_CONFIRMATION_MISMATCH(
+            "PASSWORD_CONFIRMATION_MISMATCH",
+            "Password confirmation does not match",
+            HttpStatus.BAD_REQUEST
+    ),
+
+    PASSWORD_UNCHANGED(
+            "PASSWORD_UNCHANGED",
+            "New password must be different from old password",
+            HttpStatus.BAD_REQUEST
     ),
     
     EMAIL_SEND_FAILED(

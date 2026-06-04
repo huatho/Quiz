@@ -1,11 +1,13 @@
 import axios from 'axios'
 
 const ACCESS_TOKEN_KEY = 'accessToken'
-const REFRESH_TOKEN_KEY = 'refreshToken'
+const LEGACY_REFRESH_TOKEN_KEY = 'refreshToken'
+const SESSION_EXPIRED_EVENT = 'auth:session-expired'
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL
 
-let isRefreshing = false
 let refreshPromise = null
+
+localStorage.removeItem(LEGACY_REFRESH_TOKEN_KEY)
 
 function getRequestPath(url) {
   try {
@@ -20,6 +22,11 @@ function isAuthEndpoint(url) {
 }
 
 const httpClient = axios.create({
+  baseURL: API_BASE_URL,
+  withCredentials: true,
+})
+
+const refreshClient = axios.create({
   baseURL: API_BASE_URL,
   withCredentials: true,
 })
@@ -50,42 +57,43 @@ httpClient.interceptors.response.use(
     originalRequest._retry = true
 
     try {
-      if (!isRefreshing) {
-        isRefreshing = true
-        const refreshToken = getRefreshToken()
-
-        if (!refreshToken) {
-          clearAuthTokens()
-          return Promise.reject(error)
-        }
-
-        refreshPromise = httpClient.post('/auth/refresh-token', { refreshToken })
-      }
-
-      const response = await refreshPromise
-      const accessToken = response.data?.data?.accessToken
-      const refreshToken = response.data?.data?.refreshToken
-
-      if (accessToken) {
-        saveAccessToken(accessToken)
-        originalRequest.headers = originalRequest.headers || {}
-        originalRequest.headers.Authorization = `Bearer ${accessToken}`
-      }
-
-      if (refreshToken) {
-        saveRefreshToken(refreshToken)
-      }
+      const accessToken = await refreshAccessToken()
+      originalRequest.headers = originalRequest.headers || {}
+      originalRequest.headers.Authorization = `Bearer ${accessToken}`
 
       return httpClient(originalRequest)
     } catch (refreshError) {
-      clearAuthTokens()
       return Promise.reject(refreshError)
-    } finally {
-      isRefreshing = false
-      refreshPromise = null
     }
   },
 )
+
+export async function refreshAccessToken() {
+  if (!refreshPromise) {
+    refreshPromise = refreshClient
+      .post('/auth/refresh-token')
+      .then((response) => {
+        const accessToken = response.data?.data?.accessToken
+
+        if (!accessToken) {
+          throw new Error('Refresh response did not include an access token.')
+        }
+
+        saveAccessToken(accessToken)
+        return accessToken
+      })
+      .catch((error) => {
+        clearAuthTokens()
+        window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+        throw error
+      })
+      .finally(() => {
+        refreshPromise = null
+      })
+  }
+
+  return refreshPromise
+}
 
 export function getApiMessage(error, fallbackMessage = 'Something went wrong') {
   return error?.response?.data?.message || fallbackMessage
@@ -95,16 +103,8 @@ export function getAccessToken() {
   return localStorage.getItem(ACCESS_TOKEN_KEY)
 }
 
-export function getRefreshToken() {
-  return localStorage.getItem(REFRESH_TOKEN_KEY)
-}
-
 export function saveAccessToken(accessToken) {
   localStorage.setItem(ACCESS_TOKEN_KEY, accessToken)
-}
-
-export function saveRefreshToken(refreshToken) {
-  localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken)
 }
 
 export function clearAccessToken() {
@@ -113,7 +113,9 @@ export function clearAccessToken() {
 
 export function clearAuthTokens() {
   localStorage.removeItem(ACCESS_TOKEN_KEY)
-  localStorage.removeItem(REFRESH_TOKEN_KEY)
+  localStorage.removeItem(LEGACY_REFRESH_TOKEN_KEY)
 }
+
+export { SESSION_EXPIRED_EVENT }
 
 export default httpClient

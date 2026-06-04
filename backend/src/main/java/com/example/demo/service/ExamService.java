@@ -4,6 +4,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.example.demo.common.exception.AppException;
 import com.example.demo.common.exception.ErrorCode;
@@ -31,18 +32,21 @@ public class ExamService {
 		return exam;
 	}
 
+	@Transactional(readOnly = true)
 	public List<ExamResponse> getExamsByUser(User user) {
 		List<Exam> listExam = examRepository.findAllByUserId(user.getId());
 
-		return listExam.stream().map(exam -> examMapper.entityToResponse(exam)).toList();
+		return listExam.stream().map(examMapper::entityToResponse).toList();
 	}
 
+	@Transactional(readOnly = true)
 	public ExamResponse getExam(Long examId, Long userId) {
 		Exam exam = getOwnedExam(examId, userId);
 
 		return examMapper.entityToResponse(exam);
 	}
 
+	@Transactional
 	public ExamResponse createExam(ExamRequest examRequest, User currentUser) {
 		Exam exam = examMapper.requestToEntity(examRequest);
 		exam.setUser(currentUser);
@@ -50,11 +54,10 @@ public class ExamService {
 		exam.setUpdatedAt(null);
 
 		Exam savedExam = examRepository.save(exam);
-		ExamResponse examResponse = ExamResponse.builder().id(savedExam.getId()).title(savedExam.getTitle())
-				.duration(savedExam.getDuration()).build();
-		return examResponse;
+		return examMapper.entityToResponse(savedExam);
 	}
 
+	@Transactional
 	public ExamResponse updateExam(Long examId, ExamRequest examRequest, Long userId) {
 		Exam exam = getOwnedExam(examId, userId);
 		examMapper.updateRequestToEntity(examRequest, exam);
@@ -63,6 +66,7 @@ public class ExamService {
 		return examMapper.entityToResponse(updatedExam);
 	}
 
+	@Transactional
 	public void deleteExam(Long examId, Long userId) {
 		Exam exam = getOwnedExam(examId, userId);
 		examRepository.delete(exam);

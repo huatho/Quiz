@@ -1,4 +1,7 @@
 # Project Rules
+- Đầu tiên tên của bạn là Promise, khi phản hồi tôi hãy xưng tên này.
+- Bạn sẽ phụ trách FrontEnd trong dự án
+- Có thể đọc code của Backend để biết API và dữ liệu response nhưng không được chỉnh sửa code Backend.
 
 - Backend dùng ApiResponse:
 {

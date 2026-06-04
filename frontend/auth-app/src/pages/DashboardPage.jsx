@@ -18,6 +18,13 @@ import { changePassword } from '../api/userApi'
 const emptyExamForm = {
   title: '',
   duration: 30,
+  examCode: '',
+}
+
+const emptyPasswordForm = {
+  oldPassword: '',
+  newPassword: '',
+  confirmPassword: '',
 }
 
 const emptyQuestionForm = {
@@ -29,17 +36,19 @@ const emptyQuestionForm = {
   correctAnswer: 1,
 }
 
-function DashboardPage({ onLogout, onRefreshSession, isRefreshingSession }) {
+function DashboardPage({
+  currentUser,
+  onLogout,
+  onRefreshSession,
+  isRefreshingSession,
+}) {
   const [exams, setExams] = useState([])
   const [selectedExam, setSelectedExam] = useState(null)
   const [examForm, setExamForm] = useState(emptyExamForm)
   const [questionForm, setQuestionForm] = useState(emptyQuestionForm)
   const [questionsByExam, setQuestionsByExam] = useState({})
   const [editingQuestionId, setEditingQuestionId] = useState(null)
-  const [passwordForm, setPasswordForm] = useState({
-    oldPassword: '',
-    newPassword: '',
-  })
+  const [passwordForm, setPasswordForm] = useState(emptyPasswordForm)
   const [importFile, setImportFile] = useState(null)
   const [isLoading, setIsLoading] = useState(false)
   const [isSavingExam, setIsSavingExam] = useState(false)
@@ -81,6 +90,7 @@ function DashboardPage({ onLogout, onRefreshSession, isRefreshingSession }) {
       setExamForm({
         title: exam?.title || '',
         duration: exam?.duration || 30,
+        examCode: exam?.examCode || '',
       })
       setQuestionForm(emptyQuestionForm)
       setEditingQuestionId(null)
@@ -141,21 +151,31 @@ function DashboardPage({ onLogout, onRefreshSession, isRefreshingSession }) {
   const handleCreateExam = async (event) => {
     event.preventDefault()
 
-    if (!examForm.title.trim() || examForm.duration <= 0) {
-      setError('Please enter an exam title and a positive duration.')
+    if (!examForm.title.trim() || !examForm.examCode.trim() || examForm.duration <= 0) {
+      setError('Please enter an exam title, exam code, and a positive duration.')
       return
     }
 
     setIsSavingExam(true)
 
     try {
-      const exam = await createExam({
+      const payload = {
         title: examForm.title.trim(),
         duration: examForm.duration,
-      })
+        examCode: examForm.examCode.trim(),
+      }
+      const response = await createExam(payload)
+      const exam = {
+        ...response,
+        examCode: response?.examCode || payload.examCode,
+      }
       setExams((current) => [exam, ...current])
       setSelectedExam(exam)
-      setExamForm({ title: exam.title, duration: exam.duration })
+      setExamForm({
+        title: exam.title,
+        duration: exam.duration,
+        examCode: exam.examCode,
+      })
       showSuccess('Exam created successfully.')
     } catch (err) {
       showError(err, 'Unable to create exam.')
@@ -169,8 +189,8 @@ function DashboardPage({ onLogout, onRefreshSession, isRefreshingSession }) {
       return
     }
 
-    if (!examForm.title.trim() || examForm.duration <= 0) {
-      setError('Please enter an exam title and a positive duration.')
+    if (!examForm.title.trim() || !examForm.examCode.trim() || examForm.duration <= 0) {
+      setError('Please enter an exam title, exam code, and a positive duration.')
       return
     }
 
@@ -180,6 +200,7 @@ function DashboardPage({ onLogout, onRefreshSession, isRefreshingSession }) {
       const exam = await updateExam(selectedExam.id, {
         title: examForm.title.trim(),
         duration: examForm.duration,
+        examCode: examForm.examCode.trim(),
       })
       setSelectedExam(exam)
       setExams((current) =>
@@ -359,8 +380,17 @@ function DashboardPage({ onLogout, onRefreshSession, isRefreshingSession }) {
   const handleChangePassword = async (event) => {
     event.preventDefault()
 
-    if (!passwordForm.oldPassword || passwordForm.newPassword.length < 6) {
-      setError('New password must be at least 6 characters.')
+    if (
+      !passwordForm.oldPassword ||
+      !passwordForm.newPassword ||
+      !passwordForm.confirmPassword
+    ) {
+      setError('Please fill in all password fields.')
+      return
+    }
+
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      setError('Password confirmation does not match.')
       return
     }
 
@@ -368,7 +398,7 @@ function DashboardPage({ onLogout, onRefreshSession, isRefreshingSession }) {
 
     try {
       await changePassword(passwordForm)
-      setPasswordForm({ oldPassword: '', newPassword: '' })
+      setPasswordForm(emptyPasswordForm)
       showSuccess('Password updated successfully.')
     } catch (err) {
       showError(err, 'Unable to update password.')
@@ -382,12 +412,15 @@ function DashboardPage({ onLogout, onRefreshSession, isRefreshingSession }) {
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-5 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
           <div>
-            <p className="text-sm font-semibold text-teal-700">Quiz Online</p>
+            <p className="text-sm font-semibold text-teal-700">
+              Quiz Online - Teacher space
+            </p>
             <h1 className="mt-1 text-2xl font-bold tracking-normal sm:text-3xl">
-              Exam Management Dashboard
+              Welcome, {currentUser?.name || 'Teacher'}
             </h1>
             <p className="mt-2 text-sm text-slate-600">
-              Build exams, manage questions, and import Excel question banks.
+              Build exams, manage questions, and import Excel question banks from
+              your teaching workspace.
             </p>
           </div>
 
@@ -452,7 +485,7 @@ function DashboardPage({ onLogout, onRefreshSession, isRefreshingSession }) {
                       {exam.title}
                     </span>
                     <span className="mt-1 block text-xs text-slate-500">
-                      {exam.duration} minutes
+                      {exam.examCode || 'No code'} - {exam.duration} minutes
                     </span>
                   </button>
                 ))
@@ -489,12 +522,12 @@ function DashboardPage({ onLogout, onRefreshSession, isRefreshingSession }) {
                 </div>
                 {selectedExam && (
                   <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-                    Exam #{selectedExam.id}
+                    {selectedExam.examCode || `Exam #${selectedExam.id}`}
                   </span>
                 )}
               </div>
 
-              <form className="mt-5 grid gap-4 sm:grid-cols-[minmax(0,1fr)_160px]" onSubmit={handleCreateExam}>
+              <form className="mt-5 grid gap-4 sm:grid-cols-2" onSubmit={handleCreateExam}>
                 <Field label="Title" htmlFor="exam-title">
                   <input
                     id="exam-title"
@@ -503,6 +536,19 @@ function DashboardPage({ onLogout, onRefreshSession, isRefreshingSession }) {
                     onChange={updateExamForm}
                     placeholder="Java Basic Quiz"
                     className="input-control mt-2"
+                    required
+                  />
+                </Field>
+
+                <Field label="Exam code" htmlFor="exam-code">
+                  <input
+                    id="exam-code"
+                    name="examCode"
+                    value={examForm.examCode}
+                    onChange={updateExamForm}
+                    placeholder="JAVA-BASIC-01"
+                    className="input-control mt-2"
+                    required
                   />
                 </Field>
 
@@ -512,9 +558,11 @@ function DashboardPage({ onLogout, onRefreshSession, isRefreshingSession }) {
                     name="duration"
                     type="number"
                     min="1"
+                    step="any"
                     value={examForm.duration}
                     onChange={updateExamForm}
                     className="input-control mt-2"
+                    required
                   />
                 </Field>
 
@@ -559,8 +607,16 @@ function DashboardPage({ onLogout, onRefreshSession, isRefreshingSession }) {
             <section className="surface-card rounded-xl p-5">
               <p className="text-sm font-semibold text-teal-700">Account</p>
               <h2 className="mt-1 text-lg font-semibold tracking-normal">
-                Change password
+                {currentUser?.name || 'Teacher'}
               </h2>
+              <div className="mt-4 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
+                <p className="break-all">{currentUser?.email}</p>
+                <p>{currentUser?.phoneNumber || 'Phone number not provided'}</p>
+                <p className="font-semibold text-teal-700">Teacher</p>
+              </div>
+              <h3 className="mt-6 text-lg font-semibold tracking-normal">
+                Change password
+              </h3>
               <form className="mt-5 space-y-4" onSubmit={handleChangePassword}>
                 <Field label="Old password" htmlFor="old-password">
                   <input
@@ -574,6 +630,8 @@ function DashboardPage({ onLogout, onRefreshSession, isRefreshingSession }) {
                       }))
                     }
                     className="input-control mt-2"
+                    autoComplete="current-password"
+                    required
                   />
                 </Field>
                 <Field label="New password" htmlFor="new-password">
@@ -588,6 +646,24 @@ function DashboardPage({ onLogout, onRefreshSession, isRefreshingSession }) {
                       }))
                     }
                     className="input-control mt-2"
+                    autoComplete="new-password"
+                    required
+                  />
+                </Field>
+                <Field label="Confirm new password" htmlFor="confirm-new-password">
+                  <input
+                    id="confirm-new-password"
+                    type="password"
+                    value={passwordForm.confirmPassword}
+                    onChange={(event) =>
+                      setPasswordForm((current) => ({
+                        ...current,
+                        confirmPassword: event.target.value,
+                      }))
+                    }
+                    className="input-control mt-2"
+                    autoComplete="new-password"
+                    required
                   />
                 </Field>
                 <button

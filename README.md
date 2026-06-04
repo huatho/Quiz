@@ -1,457 +1,122 @@
-# Quiz Backend API
+# Quiz Online
 
-Backend API for a Quiz Management System built with Spring Boot.  
-The system supports user authentication, email verification, JWT-based authorization, exam management, question management, and Excel import for questions.
+Full-stack online quiz application with a React frontend and Spring Boot backend.
 
-## Tech Stack
+This document reflects the current codebase as of June 4, 2026. Detailed endpoint
+contracts are available in [API_DOCUMENT.md](API_DOCUMENT.md).
+
+## Current Features
+
+### Authentication and Account
+
+- Register a Student account with name, email, Vietnamese phone number, and password.
+- Verify an account through an email link.
+- Login with a JWT access token.
+- Store the access token in frontend `localStorage`.
+- Store and rotate the refresh token through an HttpOnly Secure cookie.
+- Automatically refresh an expired access token and retry the interrupted request.
+- Logout by revoking the current refresh token and clearing its cookie.
+- Get the authenticated user's profile.
+- Change the authenticated user's password.
+
+### Teacher Experience
+
+- Role-specific Teacher dashboard.
+- Create, read, update, and delete owned exams.
+- Create, update, and delete questions.
+- Import questions from an `.xlsx` file.
+- View questions created or imported during the current frontend session.
+
+### Student Experience
+
+- Role-specific Student home page.
+- Account summary and learning overview.
+- Quiz browsing, attempts, scores, and result APIs are not implemented yet.
+
+## Architecture
+
+```text
+Project/
+|-- backend/                  Spring Boot REST API
+|-- frontend/
+|   `-- auth-app/             React + Vite application
+|-- API_DOCUMENT.md           Detailed REST API reference
+`-- README.md                 Project setup and overview
+```
+
+### Frontend
+
+- React 19
+- Vite 8
+- Tailwind CSS 4
+- Axios
+- ESLint
+
+The frontend runs at `http://localhost:3000` and reads the API URL from
+`VITE_API_BASE_URL`.
+
+### Backend
 
 - Java 17
-- Spring Boot 3.5.13
-- Spring Web
+- Spring Boot 3.5
+- Spring Web and Validation
 - Spring Security
 - Spring Data JPA
 - PostgreSQL
-- JWT
+- JJWT
 - Spring Mail
 - Apache POI
 - Lombok
-- Docker & Docker Compose
 
-## Main Features
+The backend runs at `http://localhost:8383`.
 
-### Authentication
+## Authentication Flow
 
-- Register new account
-- Send email verification link
-- Verify account by email token
-- Login with email and password
-- Generate access token and refresh token
-- Refresh access token
+1. `POST /auth/login` returns an access token in the response body.
+2. The backend sends the raw refresh token as a `refreshToken` cookie with:
+   `HttpOnly`, `Secure`, `SameSite=Strict`, and path `/auth`.
+3. The frontend stores only the access token in `localStorage`.
+4. Axios adds `Authorization: Bearer {accessToken}` to protected requests.
+5. When a protected request returns `401`, the frontend calls
+   `POST /auth/refresh-token` with credentials enabled.
+6. The backend validates the cookie, rotates the refresh token, sends a new cookie,
+   and returns a new access token.
+7. The frontend saves the new access token and retries the original request.
+8. Logout revokes the current refresh token and clears the HttpOnly cookie.
 
-### User
+The backend stores only the SHA-256 hash of each refresh token. Creating or rotating
+a refresh token deletes the previous token for that user.
 
-- Change current user's password
+## Roles
 
-### Exam
+The backend role enum contains:
 
-- Create exam
-- Get all exams of current authenticated user
-- Get exam detail by ID
-- Update exam
-- Delete exam
+- `ADMIN`
+- `STUDENT`
+- `TEACHER`
 
-### Question
+New registrations are always assigned `STUDENT`.
 
-- Create question manually
-- Import questions from Excel file
-- Update question
-- Delete question
+The frontend renders different home pages for `STUDENT` and `TEACHER`. An `ADMIN`
+account currently receives an unsupported-role view. Backend exam and question
+routes currently require authentication and ownership, but do not enforce
+role-specific authorization.
 
-## Project Structure
+## Run Locally
 
-```bash
-src/main/java/com/example/demo
-├── common
-│   ├── exception
-│   ├── response
-│   └── utils
-├── controller
-│   ├── AuthController.java
-│   ├── ExamController.java
-│   ├── QuestionController.java
-│   └── UserController.java
-├── dto
-├── entity
-├── mapper
-├── repo
-├── security
-├── service
-└── ProjectApplication.java
-```
+### Prerequisites
 
-## Database Entities
+- Java 17
+- Node.js and npm
+- PostgreSQL 16 or compatible
+- SMTP credentials for email verification
 
-### User
+### Backend
 
-Stores account information.
-
-Main fields:
-
-- `id`
-- `name`
-- `email`
-- `password`
-- `role`
-- `active`
-- `exams`
-- `refreshTokens`
-
-### Exam
-
-Stores exam information.
-
-Main fields:
-
-- `id`
-- `title`
-- `duration`
-- `createdAt`
-- `updatedAt`
-- `user`
-- `questions`
-
-### Question
-
-Stores question information.
-
-Main fields:
-
-- `id`
-- `questionText`
-- `answer1`
-- `answer2`
-- `answer3`
-- `answer4`
-- `correctAnswer`
-- `exam`
-
-### RefreshToken
-
-Stores refresh token data.
-
-Main fields:
-
-- `id`
-- `token`
-- `expiryDate`
-- `isRevoked`
-- `user`
-
-### EmailVerificationToken
-
-Stores email verification token data.
-
-Main fields:
-
-- `id`
-- `token`
-- `expiredAt`
-- `user`
-
-## API Endpoints
-
-Base URL:
+From `backend/`, configure these environment variables:
 
 ```bash
-http://localhost:8383
-```
-
----
-
-## Authentication API
-
-### Register
-
-```http
-POST /auth/register
-```
-
-Request body:
-
-```json
-{
-  "name": "Nguyen Van A",
-  "email": "user@example.com",
-  "password": "123456"
-}
-```
-
-After registration, the system sends an email verification link to the user's email.
-
----
-
-### Verify Email
-
-```http
-GET /auth/verify-email?token={token}
-```
-
-If verification succeeds, the system redirects to:
-
-```bash
-{BASE_URL_FE}/verify-email/success
-```
-
-If verification fails, the system redirects to:
-
-```bash
-{BASE_URL_FE}/verify-email/failed
-```
-
----
-
-### Login
-
-```http
-POST /auth/login
-```
-
-Request body:
-
-```json
-{
-  "email": "user@example.com",
-  "password": "123456"
-}
-```
-
-Response data:
-
-```json
-{
-  "accessToken": "jwt_access_token",
-  "refreshToken": "refresh_token",
-  "refreshTokenExpiryDate": "2026-06-26T10:00:00"
-}
-```
-
----
-
-### Refresh Token
-
-```http
-POST /auth/refresh-token
-```
-
-Request body:
-
-```json
-{
-  "refreshToken": "your_refresh_token"
-}
-```
-
----
-
-## User API
-
-All `/users/**` endpoints require authentication.
-
-### Change Password
-
-```http
-PUT /users/me/password
-```
-
-Headers:
-
-```http
-Authorization: Bearer {accessToken}
-```
-
-Request body:
-
-```json
-{
-  "oldPassword": "old_password",
-  "newPassword": "new_password"
-}
-```
-
----
-
-## Exam API
-
-All `/exams/**` endpoints require authentication.
-
-Headers:
-
-```http
-Authorization: Bearer {accessToken}
-```
-
-### Get Current User's Exams
-
-```http
-GET /exams
-```
-
----
-
-### Get Exam Detail
-
-```http
-GET /exams/{examId}
-```
-
----
-
-### Create Exam
-
-```http
-POST /exams
-```
-
-Request body:
-
-```json
-{
-  "title": "Java Basic Quiz",
-  "duration": 30
-}
-```
-
----
-
-### Update Exam
-
-```http
-PUT /exams/{examId}
-```
-
-Request body:
-
-```json
-{
-  "title": "Updated Java Quiz",
-  "duration": 45
-}
-```
-
----
-
-### Delete Exam
-
-```http
-DELETE /exams/{examId}
-```
-
----
-
-## Question API
-
-All question APIs require authentication.
-
-Headers:
-
-```http
-Authorization: Bearer {accessToken}
-```
-
-### Create Question
-
-```http
-POST /exams/{examId}/questions
-```
-
-Request body:
-
-```json
-{
-  "questionText": "Java is a programming language?",
-  "answer1": "True",
-  "answer2": "False",
-  "answer3": "Maybe",
-  "answer4": "None",
-  "correctAnswer": 1
-}
-```
-
-`correctAnswer` must be from `1` to `4`.
-
----
-
-### Import Questions From Excel
-
-```http
-POST /exams/{examId}/questions/import
-```
-
-Content-Type:
-
-```http
-multipart/form-data
-```
-
-Form data:
-
-```bash
-file: questions.xlsx
-```
-
-Excel format:
-
-| Question Text | Answer 1 | Answer 2 | Answer 3 | Answer 4 | Correct Answer |
-|--------------|----------|----------|----------|----------|----------------|
-| What is Java? | Language | Database | OS | Browser | 1 |
-
-Rules:
-
-- The first row is treated as the header row.
-- Data starts from row 2.
-- `Correct Answer` must be a number from `1` to `4`.
-- Empty required cells will cause a bad request error.
-
----
-
-### Update Question
-
-```http
-PUT /exams/{examId}/questions/{questionId}
-```
-
-Request body:
-
-```json
-{
-  "questionText": "Updated question?",
-  "answer1": "Option A",
-  "answer2": "Option B",
-  "answer3": "Option C",
-  "answer4": "Option D",
-  "correctAnswer": 2
-}
-```
-
----
-
-### Delete Question
-
-```http
-DELETE /exams/{examId}/questions/{questionId}
-```
-
----
-
-## Security
-
-This project uses stateless JWT authentication.
-
-Public endpoints:
-
-```bash
-/auth/**
-```
-
-Protected endpoints:
-
-```bash
-/exams/**
-/users/**
-```
-
-The access token must be sent in the `Authorization` header:
-
-```http
-Authorization: Bearer {accessToken}
-```
-
-## Environment Variables
-
-Create environment variables before running the application:
-
-```bash
-JWT_SECRET=your_jwt_secret_key
+JWT_SECRET=replace_with_a_long_secret
 JWT_ACCESS_TOKEN_EXPIRATION=900000
 REFRESH_TOKEN_EXPIRATION_DAYS=30
 
@@ -460,104 +125,90 @@ MAIL_PASSWORD=your_app_password
 
 BASE_URL_FE=http://localhost:3000
 BASE_URL_BE=http://localhost:8383
-```
 
-Database configuration:
-
-```bash
 SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/project_03302026
 SPRING_DATASOURCE_USERNAME=postgres
 SPRING_DATASOURCE_PASSWORD=your_database_password
 ```
 
-> Note: Do not commit real passwords or secrets to GitHub. Use environment variables instead.
-
-## Run Locally
-
-### 1. Clone repository
+Run on Windows:
 
 ```bash
-git clone https://github.com/huatho/Quiz.git
-cd Quiz
-```
-
-### 2. Create PostgreSQL database
-
-Create a database named:
-
-```bash
-project_03302026
-```
-
-### 3. Configure environment variables
-
-Make sure the required variables are available in your system or IDE.
-
-### 4. Run application
-
-On Linux/macOS:
-
-```bash
-./mvnw spring-boot:run
-```
-
-On Windows:
-
-```bash
+cd backend
 mvnw.cmd spring-boot:run
 ```
 
-The server will run at:
+Run on Linux or macOS:
 
 ```bash
-http://localhost:8383
+cd backend
+./mvnw spring-boot:run
 ```
 
-## Run With Docker
+### Frontend
 
-Build and start the application with PostgreSQL:
+Create `frontend/auth-app/.env`:
 
 ```bash
+VITE_API_BASE_URL=http://localhost:8383
+```
+
+Then run:
+
+```bash
+cd frontend/auth-app
+npm install
+npm run dev
+```
+
+## Docker
+
+The backend folder contains a Dockerfile and Compose configuration for the backend
+and PostgreSQL:
+
+```bash
+cd backend
 docker compose up --build
 ```
 
-Stop containers:
+The current Compose file supplies database settings but does not supply all required
+JWT, mail, and base URL environment variables. Provide those variables before
+starting the backend container.
 
-```bash
-docker compose down
+## Validation and Response Format
+
+Most controller responses use:
+
+```json
+{
+  "code": "SUCCESS",
+  "message": "Success",
+  "data": {}
+}
 ```
 
-Stop containers and remove database volume:
+The current `ApiResponse` implementation does not include a numeric `status` field.
+JWT filter errors are also returned as a smaller `{ "message": "..." }` response
+instead of the common wrapper.
+
+## Current Limitations
+
+- There is no endpoint to list questions for an exam. The frontend only shows
+  questions created or imported during the current browser session.
+- Student quiz discovery, exam attempts, submissions, scores, and result APIs are
+  not implemented.
+- `ExamResult` and `ExamResultDetail` classes exist as early scaffolding but are not
+  mapped JPA entities and have no controllers or services.
+
+## Verification Status
+
+Frontend verification:
 
 ```bash
-docker compose down -v
+npm run lint
+npm run build
 ```
 
-## Build Project
+Both commands currently pass.
 
-```bash
-./mvnw clean package
-```
-
-The built JAR file will be generated in:
-
-```bash
-target/
-```
-
-## CORS
-
-The backend currently allows requests from:
-
-```bash
-http://localhost:3000
-```
-
-This is suitable for a frontend development server such as React or Next.js.
-
-## Notes
-
-- Email verification token expires after 15 minutes.
-- Refresh token expiration is configurable by `REFRESH_TOKEN_EXPIRATION_DAYS`.
-- Access token expiration is configurable by `JWT_ACCESS_TOKEN_EXPIRATION`.
-- Exams and questions are scoped by the authenticated user, so users can only manage their own exams.
+Backend tests pass when the documented environment variables are configured.

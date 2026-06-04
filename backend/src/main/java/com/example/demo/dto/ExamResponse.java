@@ -13,4 +13,5 @@ public class ExamResponse {
 	private double duration;
 	private LocalDateTime createdAt;
 	private LocalDateTime updatedAt;
+	private String examCode;
 }

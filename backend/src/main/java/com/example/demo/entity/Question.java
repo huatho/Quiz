@@ -15,31 +15,31 @@ import lombok.Setter;
 @Entity
 @Getter
 @Setter
-@Table(name = "question")
+@Table(name = "questions")
 public class Question {
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;
 
-	@Column
+	@Column(nullable = false, columnDefinition = "TEXT")
 	private String questionText;
 
-	@Column
+	@Column(nullable = false, columnDefinition = "TEXT")
 	private String answer1;
 
-	@Column
+	@Column(nullable = false, columnDefinition = "TEXT")
 	private String answer2;
 
-	@Column
+	@Column(nullable = false, columnDefinition = "TEXT")
 	private String answer3;
 
-	@Column
+	@Column(nullable = false, columnDefinition = "TEXT")
 	private String answer4;
 
-	@Column
+	@Column(nullable = false)
 	private int correctAnswer;
 
 	@ManyToOne(fetch = FetchType.LAZY)
-	@JoinColumn(name = "exam_id")
+	@JoinColumn(name = "exam_id", nullable = false)
 	private Exam exam;
 }

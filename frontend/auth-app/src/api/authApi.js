@@ -1,4 +1,4 @@
-import httpClient, { getRefreshToken, saveAccessToken, saveRefreshToken } from './httpClient'
+import httpClient, { refreshAccessToken, saveAccessToken } from './httpClient'
 import { unwrapApiResponse } from './apiResponse'
 
 export async function login(credentials) {
@@ -7,10 +7,6 @@ export async function login(credentials) {
 
   if (data?.accessToken) {
     saveAccessToken(data.accessToken)
-  }
-
-  if (data?.refreshToken) {
-    saveRefreshToken(data.refreshToken)
   }
 
   return data
@@ -22,18 +18,11 @@ export async function register(payload) {
 }
 
 export async function refreshToken() {
-  const response = await httpClient.post('/auth/refresh-token', {
-    refreshToken: getRefreshToken(),
-  })
-  const data = unwrapApiResponse(response)
+  const accessToken = await refreshAccessToken()
+  return { accessToken }
+}
 
-  if (data?.accessToken) {
-    saveAccessToken(data.accessToken)
-  }
-
-  if (data?.refreshToken) {
-    saveRefreshToken(data.refreshToken)
-  }
-
-  return data
+export async function logout() {
+  const response = await httpClient.post('/auth/logout')
+  return unwrapApiResponse(response)
 }
